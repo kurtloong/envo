@@ -1,6 +1,6 @@
 [package]
 name = "envo-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "Envo zero-knowledge multi-device environment sync"
 authors = ["Envo"]
 edition = "2021"
