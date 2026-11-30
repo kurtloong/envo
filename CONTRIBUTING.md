@@ -31,4 +31,18 @@ PR 的 CI 使用只读仓库权限，测试使用本地数据。GitHub 可能要
 3. 在 Actions 中查看 **Release Desktop Installers**。标签须匹配桌面版本，提交须属于 `main`。流程重新执行 CI，然后上传四个安装包及 `SHA256SUMS` 并公开 GitHub Release。若上传中断，重跑失败作业会补齐草稿。正式版本发布后，后续修复使用新版本号。
 4. 如需演练，可在 Actions 中手动运行 **Release Desktop Installers**。手动运行会生成相同的安装包与校验和，发布步骤会跳过。
 
-桌面发布采用 GitHub 托管构建机，当前未配置 Apple 公证或 Windows Authenticode 签名。Cloudflare 服务部署独立于桌面发布，见[部署指南](docs/deployment.md)。
+### macOS 分发签名
+
+本机构建和 PR 测试包使用临时签名。CI 挂载每个 DMG，验证实际应用的架构和完整签名。正式标签使用 Developer ID Application 签名，向 Apple 提交公证并验证应用、磁盘镜像的公证票据和 Gatekeeper 评估结果。
+
+维护者在仓库的 **Settings → Secrets and variables → Actions** 配置以下仓库 Secrets：
+
+| 名称 | 值 |
+| --- | --- |
+| `APPLE_CERTIFICATE` | 含 Developer ID Application 私钥的 .p12 文件的 Base64 编码 |
+| `APPLE_CERTIFICATE_PASSWORD` | 导出 .p12 时设置的密码 |
+| `APPLE_ID` | 用于公证的 Apple 开发者账户邮箱 |
+| `APPLE_PASSWORD` | 为公证生成的 Apple 应用专用密码 |
+| `APPLE_TEAM_ID` | 签发该证书的开发团队 ID |
+
+Windows 构建当前未配置 Authenticode 签名。Cloudflare 服务部署独立于桌面发布，见[部署指南](docs/deployment.md)。
