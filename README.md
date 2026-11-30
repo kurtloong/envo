@@ -6,7 +6,8 @@
   把环境变量和本地配置文件还原到位。文件在设备上加密，同步服务由你自己托管。
 </p>
 <p align="center">
-  <strong><a href="#开始使用">获取桌面端</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://kurtloong.github.io/envo/">产品主页</a></strong> &nbsp; · &nbsp;
+  <a href="#开始使用">获取桌面端</a> &nbsp; · &nbsp;
   <a href="docs/deployment.md">部署同步服务</a> &nbsp; · &nbsp;
   <a href="docs/development.md">开发文档</a>
 </p>
