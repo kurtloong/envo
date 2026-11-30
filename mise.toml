@@ -1,0 +1,58 @@
+[tools]
+pnpm = "9.15.9"
+node = "22.23.2"
+rust = { version = "1.100.1", profile = "default" }
+
+[env]
+_.path = [
+  "{{ env.HOME | default(value=env.USERPROFILE | default(value='')) }}/.local/share/mise/installs/pnpm/9.15.9",
+  "./node_modules/.bin",
+]
+
+[tasks.setup]
+description = "Install JS dependencies and verify Rust toolchain"
+run = [
+  "pnpm install",
+  "cargo --version",
+  "rustc --version",
+]
+
+[tasks."dev:server"]
+description = "Run Cloudflare Workers sync server locally"
+run = "pnpm --filter @envo/server dev"
+
+[tasks."dev:desktop"]
+description = "Run Tauri desktop app in dev mode"
+run = "pnpm --filter @envo/desktop tauri dev"
+
+[tasks."test:rust"]
+description = "Run all Rust unit and integration tests"
+run = "cargo test --workspace"
+
+[tasks."test:server"]
+description = "Run server Vitest integration suite"
+run = "pnpm --filter @envo/server test"
+
+[tasks.test]
+description = "Run all Rust and server tests"
+depends = ["test:rust", "test:server"]
+
+[tasks.lint]
+description = "Run clippy and TypeScript typechecks"
+run = [
+  "cargo clippy --workspace --all-targets",
+  "pnpm --filter @envo/protocol typecheck",
+  "pnpm --filter @envo/server typecheck",
+  "pnpm --filter @envo/desktop typecheck",
+]
+
+[tasks."build:desktop"]
+description = "Build production Tauri desktop bundle"
+run = "pnpm --filter @envo/desktop tauri build"
+
+[tasks."deploy:server"]
+description = "Apply remote D1 migrations and deploy Worker"
+run = [
+  "pnpm --filter @envo/server exec wrangler d1 migrations apply envo-db --remote",
+  "pnpm --filter @envo/server exec wrangler deploy",
+]

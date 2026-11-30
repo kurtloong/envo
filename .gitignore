@@ -1,0 +1,12 @@
+node_modules/
+target/
+dist/
+.wrangler/
+.DS_Store
+*.db
+*.db-shm
+*.db-wal
+*.env.local
+.dev.vars
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/

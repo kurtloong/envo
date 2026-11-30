@@ -1,0 +1,49 @@
+name: Release Desktop Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release-desktop:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - os: macos-latest
+            args: "--target x86_64-apple-darwin"
+          - os: windows-latest
+            args: ""
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+
+      - name: Add macOS Rust targets when cross-compiling
+        if: matrix.os == 'macos-latest'
+        run: mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Install JS dependencies
+        run: mise exec -- pnpm install --frozen-lockfile
+
+      - name: Build and upload Tauri release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: v__VERSION__
+          releaseName: "Envo v__VERSION__"
+          releaseBody: "Envo multi-device zero-knowledge environment sync desktop release."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

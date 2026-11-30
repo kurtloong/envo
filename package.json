@@ -1,0 +1,11 @@
+{
+  "name": "envo-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev:server": "pnpm --filter @envo/server dev",
+    "dev:desktop": "pnpm --filter @envo/desktop tauri dev",
+    "test:server": "pnpm --filter @envo/server test",
+    "build:desktop": "pnpm --filter @envo/desktop build"
+  }
+}
