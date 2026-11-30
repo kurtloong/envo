@@ -7,6 +7,21 @@ on:
     branches: [main]
   merge_group:
   workflow_call:
+    inputs:
+      macos_distribution:
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
 
 permissions:
   contents: read
@@ -71,7 +86,36 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - run: mise exec -- rustup target add "$TARGET"
       - run: mise exec -- pnpm install --frozen-lockfile
-      - run: mise exec -- pnpm --filter @envo/desktop exec tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+      - name: Build default installers
+        if: runner.os != 'macOS' || !inputs.macos_distribution
+        run: mise exec -- pnpm --filter @envo/desktop exec tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+      - name: Sign and notarize macOS release
+        if: runner.os == 'macOS' && inputs.macos_distribution
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_CERTIFICATE:?Missing Developer ID certificate}" "${APPLE_CERTIFICATE_PASSWORD:?Missing certificate password}"
+          : "${APPLE_ID:?Missing notarization account}" "${APPLE_PASSWORD:?Missing app-specific password}" "${APPLE_TEAM_ID:?Missing team ID}"
+          mise exec -- pnpm --filter @envo/desktop exec tauri build --ci --target "$TARGET" --bundles dmg \
+            --config '{"bundle":{"macOS":{"signingIdentity":"Developer ID Application:"}}}' -- --locked
+          dmg=(target/"$TARGET"/release/bundle/dmg/*.dmg)
+          xcrun notarytool submit "${dmg[0]}" --wait --output-format json --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" --password "$APPLE_PASSWORD" | jq -e '.status == "Accepted"'
+          xcrun stapler staple "${dmg[0]}"
+      - name: Check the app inside the packaged DMG
+        if: runner.os == 'macOS'
+        env:
+          DISTRIBUTION: ${{ inputs.macos_distribution }}
+        run: |
+          args=()
+          if [[ "$DISTRIBUTION" == true ]]; then args+=(--distribution); fi
+          arch=x86_64
+          if [[ "$PLATFORM" == macos-arm64 ]]; then arch=arm64; fi
+          scripts/verify-macos-dmg.sh target/"$TARGET"/release/bundle/dmg/*.dmg "$arch" "${args[@]}"
       - name: Collect installers
         run: |
           version=$(mise exec -- node scripts/desktop-version.mjs)
