@@ -2,48 +2,67 @@ name: Release Desktop Installers
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release-desktop:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release version and source
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git merge-base --is-ancestor HEAD origin/main
+            node scripts/desktop-version.mjs "$GITHUB_REF_NAME"
+          else
+            node scripts/desktop-version.mjs
+          fi
+
+  build:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - os: macos-latest
-            args: "--target x86_64-apple-darwin"
-          - os: windows-latest
-            args: ""
-
-    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: jdx/mise-action@v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          install: true
-
-      - name: Add macOS Rust targets when cross-compiling
-        if: matrix.os == 'macos-latest'
-        run: mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Install JS dependencies
-        run: mise exec -- pnpm install --frozen-lockfile
-
-      - name: Build and upload Tauri release
-        uses: tauri-apps/tauri-action@v0
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Publish the verified installers
+        working-directory: installers
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: apps/desktop
-          tagName: v__VERSION__
-          releaseName: "Envo v__VERSION__"
-          releaseBody: "Envo multi-device zero-knowledge environment sync desktop release."
-          releaseDraft: true
-          prerelease: false
-          args: ${{ matrix.args }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check SHA256SUMS
+          mapfile -t files < <(awk '{print $2}' SHA256SUMS)
+          files+=(SHA256SUMS)
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "Release $TAG is already published."
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --draft --verify-tag --generate-notes --title "Envo $TAG"
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
+          gh release edit "$TAG" --draft=false

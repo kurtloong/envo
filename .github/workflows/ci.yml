@@ -2,47 +2,134 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
+    branches: [main]
+  merge_group:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test-and-lint:
-    runs-on: ubuntu-latest
+  checks:
+    name: Tests and lint
+    outputs:
+      version: ${{ steps.version.outputs.number }}
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install system dependencies for Tauri on Linux
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tauri system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - run: mise exec -- pnpm install --frozen-lockfile
+      - id: version
+        run: |
+          version=$(mise exec -- node scripts/desktop-version.mjs)
+          echo "number=$version" >> "$GITHUB_OUTPUT"
+      - run: mise run test
+      - run: mise run lint
 
-      - uses: jdx/mise-action@v2
-        with:
-          install: true
-
-      - name: Install JS workspace dependencies
-        run: mise exec -- pnpm install --frozen-lockfile
-
-      - name: Run Rust and Server tests
-        run: mise run test
-
-      - name: Run Clippy and TypeScript typechecks
-        run: mise run lint
-
-      - name: Build desktop frontend
-        run: mise exec -- pnpm --filter @envo/desktop build
-
-  check-windows:
-    runs-on: windows-latest
+  installers:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            bundles: dmg
+          - platform: macos-x64
+            runner: macos-15
+            target: x86_64-apple-darwin
+            bundles: dmg
+          - platform: windows-x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+    runs-on: ${{ matrix.runner }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      BUNDLES: ${{ matrix.bundles }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          install: true
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - run: mise exec -- rustup target add "$TARGET"
+      - run: mise exec -- pnpm install --frozen-lockfile
+      - run: mise exec -- pnpm --filter @envo/desktop exec tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+      - name: Collect installers
+        run: |
+          version=$(mise exec -- node scripts/desktop-version.mjs)
+          base="target/$TARGET/release/bundle"
+          mkdir installers
+          # cp fails if an installer is missing or more than one matches.
+          if [[ "$PLATFORM" == windows-x64 ]]; then
+            cp "$base"/nsis/*.exe "installers/Envo-$version-$PLATFORM.exe"
+            cp "$base"/msi/*.msi "installers/Envo-$version-$PLATFORM.msi"
+          else
+            cp "$base"/dmg/*.dmg "installers/Envo-$version-$PLATFORM.dmg"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.platform }}
+          path: installers/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
 
-      - name: Install JS workspace dependencies
-        run: mise exec -- pnpm install --frozen-lockfile
+  verify:
+    name: Verify installers
+    needs: [checks, installers]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Verify all release assets and calculate checksums
+        working-directory: installers
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+        run: |
+          assets=("Envo-$VERSION-macos-arm64.dmg" "Envo-$VERSION-macos-x64.dmg"
+                  "Envo-$VERSION-windows-x64.exe" "Envo-$VERSION-windows-x64.msi")
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-checksums
+          path: installers/SHA256SUMS
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Check Windows compilation (winreg / windows-sys / Tauri)
-        run: mise exec -- cargo check --workspace
+  gate:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [checks, installers, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require tests and all installers
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          INSTALLERS: ${{ needs.installers.result }}
+          VERIFIED: ${{ needs.verify.result }}
+        run: test "$CHECKS" = success && test "$INSTALLERS" = success && test "$VERIFIED" = success
