@@ -37,7 +37,9 @@ pub fn refresh_watcher_paths(runtime: &AppRuntime) {
                 }
             }
         }
-        let _ = runtime.watcher.update_watches(&paths);
+        if let Err(error) = runtime.watcher.update_watches(&paths) {
+            tracing::warn!(%error, "could not update file watches");
+        }
     }
 }
 

@@ -60,6 +60,7 @@ pub fn run() {
             };
             refresh_watcher_paths(&runtime);
 
+            tray::setup_popup(app.handle());
             let tray_ctrl = Arc::new(setup_tray(app.handle(), engine.clone())?);
 
             app.manage(runtime);
@@ -70,7 +71,12 @@ pub fn run() {
             let eng_ev = engine.clone();
             let tray_ev = tray_ctrl.clone();
             tauri::async_runtime::spawn(async move {
-                while let Ok(event) = ev_rx.recv().await {
+                loop {
+                    let event = match ev_rx.recv().await {
+                        Ok(event) => event,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    };
                     let _ = app_handle_ev.emit("envo://event", &event);
                     tray_ev.update_status(&eng_ev);
                     match event {
@@ -137,6 +143,9 @@ pub fn run() {
 
             // Hook window close -> hide to tray, and window focus -> immediate sync
             if let Some(win) = app.get_webview_window("main") {
+                if std::env::args_os().any(|arg| arg == "--minimized") {
+                    win.hide()?;
+                }
                 let win_clone = win.clone();
                 let eng_focus = engine.clone();
                 win.on_window_event(move |event| match event {
@@ -161,6 +170,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            tray::open_workspace,
             commands::get_app_state,
             commands::check_server_status,
             commands::init_vault,

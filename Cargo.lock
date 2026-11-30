@@ -1213,6 +1213,7 @@ name = "envo-dotenv"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "tempfile",
 ]
 
 [[package]]

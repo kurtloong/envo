@@ -14,10 +14,6 @@ import {
 } from "../types";
 import { requireAuth } from "../services/auth";
 
-interface ItemRow extends ItemDto {
-  r2_key: string;
-}
-
 export function itemRoutes() {
   const app = new Hono<AppContext>();
   app.use("*", requireAuth);
@@ -64,8 +60,7 @@ export function itemRoutes() {
     }
 
     const maxBytes = getMaxBlobBytes(c.env);
-    const blobBytes = await (blobField as Blob).arrayBuffer();
-    if (blobBytes.byteLength > maxBytes) {
+    if (blobField.size > maxBytes) {
       return apiError(
         c,
         413,
@@ -74,32 +69,29 @@ export function itemRoutes() {
       );
     }
 
-    const existing = await c.env.DB.prepare(
-      `SELECT item_id, project_id, item_type, path_hmac, encrypted_meta, current_rev,
-              content_hmac, r2_key, updated_by_device_id, updated_at, deleted_at
-       FROM items WHERE item_id = ?`,
-    )
-      .bind(itemId)
-      .first<ItemRow>();
-
-    const currentRev = existing ? existing.current_rev : 0;
-    if (meta.expected_rev !== currentRev) {
-      return apiError(c, 409, ERROR_CODES.CONFLICT, "Revision conflict", {
+    const revision = () => c.env.DB.prepare(
+      "SELECT current_rev, content_hmac FROM items WHERE item_id = ?",
+    ).bind(itemId).first<Pick<ItemDto, "current_rev" | "content_hmac">>();
+    const conflict = (row: Awaited<ReturnType<typeof revision>>) =>
+      apiError(c, 409, ERROR_CODES.CONFLICT, "Revision conflict", {
         item_id: itemId,
         expected_rev: meta.expected_rev,
-        current_rev: currentRev,
-        content_hmac: existing?.content_hmac ?? null,
+        current_rev: row?.current_rev ?? 0,
+        content_hmac: row?.content_hmac ?? null,
       });
-    }
+    const existing = await revision();
+    const currentRev = existing?.current_rev ?? 0;
+    if (meta.expected_rev !== currentRev) return conflict(existing);
 
+    // Uploads racing for the same revision must never overwrite each other's bytes.
     const newRev = currentRev + 1;
-    const r2Key = `blobs/${itemId}/rev_${newRev}.bin`;
-    await c.env.BLOBS.put(r2Key, blobBytes, {
+    const r2Key = `blobs/${itemId}/rev_${newRev}_${crypto.randomUUID()}.bin`;
+    await c.env.BLOBS.put(r2Key, await blobField.arrayBuffer(), {
       httpMetadata: { contentType: "application/octet-stream" },
     });
 
     const now = nowUnixMs();
-    await c.env.DB.batch([
+    const [updated] = await c.env.DB.batch([
       c.env.DB.prepare(
         `INSERT INTO items (
           item_id, project_id, item_type, path_hmac, encrypted_meta,
@@ -115,7 +107,8 @@ export function itemRoutes() {
           r2_key = excluded.r2_key,
           updated_by_device_id = excluded.updated_by_device_id,
           updated_at = excluded.updated_at,
-          deleted_at = NULL`,
+          deleted_at = NULL
+        WHERE items.current_rev = ?`,
       ).bind(
         itemId,
         meta.project_id ?? null,
@@ -127,16 +120,24 @@ export function itemRoutes() {
         r2Key,
         actor.device_id,
         now,
+        currentRev,
       ),
       c.env.DB.prepare(
         `INSERT INTO item_revisions (item_id, rev, r2_key, size_bytes, updated_by_device_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(itemId, newRev, r2Key, blobBytes.byteLength, actor.device_id, now),
+         SELECT item_id, current_rev, r2_key, ?, updated_by_device_id, updated_at FROM items
+         WHERE item_id = ? AND r2_key = ?`,
+      ).bind(blobField.size, itemId, r2Key),
       c.env.DB.prepare(
         `INSERT INTO sync_events (entity_type, entity_id, action, rev, device_id, created_at)
-         VALUES ('item', ?, 'upsert', ?, ?, ?)`,
-      ).bind(itemId, newRev, actor.device_id, now),
+         SELECT 'item', item_id, 'upsert', current_rev, updated_by_device_id, updated_at FROM items
+         WHERE item_id = ? AND r2_key = ?`,
+      ).bind(itemId, r2Key),
     ]);
+
+    if (!updated.meta.changes) {
+      await c.env.BLOBS.delete(r2Key);
+      return conflict(await revision());
+    }
 
     // Prune older revisions beyond retention limit
     const maxRevs = getMaxRevisions(c.env);
@@ -176,31 +177,22 @@ export function itemRoutes() {
   app.delete("/:id", async (c) => {
     const itemId = c.req.param("id");
     const actor = c.get("device");
-    const existing = await c.env.DB.prepare(
-      "SELECT item_id, current_rev FROM items WHERE item_id = ?",
-    )
-      .bind(itemId)
-      .first<{ item_id: string; current_rev: number }>();
-
-    if (!existing) {
-      return apiError(c, 404, ERROR_CODES.NOT_FOUND, "Item not found");
-    }
-
     const now = nowUnixMs();
-    const nextRev = existing.current_rev + 1;
-
-    await c.env.DB.batch([
+    const [, , revisions] = await c.env.DB.batch<{ current_rev: number }>([
       c.env.DB.prepare(
-        `UPDATE items SET current_rev = ?, deleted_at = ?, updated_by_device_id = ?, updated_at = ?
-         WHERE item_id = ?`,
-      ).bind(nextRev, now, actor.device_id, now, itemId),
+        `UPDATE items SET current_rev = current_rev + 1, deleted_at = ?,
+         updated_by_device_id = ?, updated_at = ? WHERE item_id = ?`,
+      ).bind(now, actor.device_id, now, itemId),
       c.env.DB.prepare(
         `INSERT INTO sync_events (entity_type, entity_id, action, rev, device_id, created_at)
-         VALUES ('item', ?, 'delete', ?, ?, ?)`,
-      ).bind(itemId, nextRev, actor.device_id, now),
+         SELECT 'item', item_id, 'delete', current_rev, updated_by_device_id, updated_at
+         FROM items WHERE item_id = ?`,
+      ).bind(itemId),
+      c.env.DB.prepare("SELECT current_rev FROM items WHERE item_id = ?").bind(itemId),
     ]);
-
-    return c.json({ ok: true, item_id: itemId, current_rev: nextRev, deleted_at: now });
+    const row = revisions.results[0];
+    if (!row) return apiError(c, 404, ERROR_CODES.NOT_FOUND, "Item not found");
+    return c.json({ ok: true, item_id: itemId, current_rev: row.current_rev, deleted_at: now });
   });
 
   app.get("/:id/blob", async (c) => {

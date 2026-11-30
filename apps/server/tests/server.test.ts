@@ -272,8 +272,8 @@ describe("Envo Cloudflare Workers API", () => {
     expect(revsRes.status).toBe(200);
     const revsJson = (await revsRes.json()) as { revisions: Array<{ rev: number }> };
     expect(revsJson.revisions.map((r) => r.rev)).toEqual([4, 3, 2]);
-    expect(blobs.objects.has("blobs/item-1/rev_1.bin")).toBe(false);
-    expect(blobs.objects.has("blobs/item-1/rev_4.bin")).toBe(true);
+    expect([...blobs.objects.keys()].filter((key) => key.startsWith("blobs/item-1/"))).toHaveLength(3);
+    expect([...blobs.objects.keys()].some((key) => key.startsWith("blobs/item-1/rev_1_"))).toBe(false);
 
     // Incremental sync cursor
     const syncRes = await app.request(
@@ -296,6 +296,57 @@ describe("Envo Cloudflare Workers API", () => {
       .prepare("SELECT encrypted_meta FROM projects WHERE project_id = 'proj-1'")
       .get() as { encrypted_meta: string };
     expect(rawProject.encrypted_meta).toBe("CIPHER_PROJECT_META");
+
+    // A full page can contain more project IDs than D1 allows bind parameters.
+    const addProject = db.sqlite.prepare("INSERT INTO projects(project_id, encrypted_meta, updated_at) VALUES (?, 'meta', 1)");
+    const addEvent = db.sqlite.prepare("INSERT INTO sync_events(entity_type, entity_id, action, created_at) VALUES ('project', ?, 'upsert', 1)");
+    for (let i = 0; i < 150; i++) {
+      addProject.run(`bulk-${i}`);
+      addEvent.run(`bulk-${i}`);
+    }
+    const fullPage = await app.request(`/api/v1/sync/changes?since=${syncJson.latest_seq}`,
+      { headers: { Authorization: `Bearer ${tokenB}` } }, env);
+    expect(fullPage.status).toBe(200);
+    expect((await fullPage.json() as { projects: unknown[] }).projects).toHaveLength(150);
+
+    // Force both uploads past the initial revision read before either commits.
+    let release!: () => void;
+    const bothUploaded = new Promise<void>((resolve) => { release = resolve; });
+    const put = blobs.put.bind(blobs);
+    let pending = 0;
+    blobs.put = async (key, value) => {
+      const result = await put(key, value);
+      if (++pending === 2) release();
+      await bothUploaded;
+      return result;
+    };
+    const upload = (value: string, token: string) => {
+      const body = new FormData();
+      body.set("meta", JSON.stringify({
+        project_id: "proj-1", item_type: "dotenv", path_hmac: "path",
+        encrypted_meta: "meta", content_hmac: value, expected_rev: 0,
+      }));
+      body.set("blob", new Blob([value]));
+      return app.request("/api/v1/items/racing", {
+        method: "PUT", headers: { Authorization: `Bearer ${token}` }, body,
+      }, env);
+    };
+    const writes = await Promise.all([upload("first", tokenA), upload("second", tokenB)]);
+    expect(writes.map((r) => r.status).sort()).toEqual([200, 409]);
+    const winningBlob = await app.request("/api/v1/items/racing/blob?rev=1",
+      { headers: { Authorization: `Bearer ${tokenA}` } }, env);
+    expect(await winningBlob.text()).toBe(writes[0].status === 200 ? "first" : "second");
+    expect([...blobs.objects.keys()].filter((k) => k.startsWith("blobs/racing/"))).toHaveLength(1);
+
+    const removeItem = () => app.request("/api/v1/items/racing", {
+      method: "DELETE", headers: { Authorization: `Bearer ${tokenA}` },
+    }, env);
+    const removals = await Promise.all([removeItem(), removeItem()]);
+    const revisions = await Promise.all(removals.map(async (res) => {
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { current_rev: number }).current_rev;
+    }));
+    expect(revisions.sort()).toEqual([2, 3]);
 
     // Revoke Device B -> Device B immediately receives 401 DEVICE_REVOKED
     const revokeRes = await app.request(

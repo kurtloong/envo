@@ -17,7 +17,7 @@ envo-crypto = { path = "../../../crates/envo-crypto" }
 envo-dotenv = { path = "../../../crates/envo-dotenv" }
 envo-platform = { path = "../../../crates/envo-platform" }
 envo-sync = { path = "../../../crates/envo-sync" }
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"

@@ -12,6 +12,7 @@ class MockD1PreparedStatement {
   ) {}
 
   bind(...values: unknown[]) {
+    if (values.length > 100) throw new Error("D1 query exceeds 100 bound parameters");
     this.params = values.map((v) => (v === undefined ? null : v));
     return this;
   }

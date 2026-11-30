@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  KeyRound,
-  Laptop,
-  RefreshCw,
-  ShieldAlert,
-  Trash2,
-} from "lucide-react";
+import { KeyRound, Laptop, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { DeviceView } from "../lib/types";
 import { useAppStore } from "../store/useAppStore";
@@ -44,9 +38,9 @@ export function DevicesSecurityView() {
 
   async function handleRevoke(d: DeviceView) {
     if (
-      !confirm(
+      !(await window.confirm(
         `确定要远程吊销设备「${d.device_name}」吗？该设备上的 Token 将立即失效。`,
-      )
+      ))
     ) {
       return;
     }
@@ -102,24 +96,22 @@ export function DevicesSecurityView() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-950 p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Devices section */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+    <div className="h-full overflow-y-auto bg-surface">
+      <div className="page space-y-7">
+        <h1 className="page-title">设备与安全</h1>
+        <section className="border-t border-line pt-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-semibold text-white">
-                已授权设备列表
-              </h2>
-              <p className="text-xs text-slate-400">
-                可查看每台设备的活跃状态；设备丢失或离职归还公司电脑前可一键远程吊销
+              <h2 className="text-base font-semibold text-ink">设备授权</h2>
+              <p className="text-xs text-muted">
+                丢失设备后，可在这里撤销它的访问权限。
               </p>
             </div>
             <button
               type="button"
               onClick={loadDevices}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-wash px-3 py-1.5 text-xs text-body hover:bg-selected"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -128,33 +120,38 @@ export function DevicesSecurityView() {
             </button>
           </div>
 
-          <div className="space-y-2">
+          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+            {devices.length === 0 && (
+              <p className="p-4 text-sm text-muted">
+                {loading ? "正在读取设备…" : "暂无设备记录"}
+              </p>
+            )}
             {devices.map((d) => (
               <div
                 key={d.device_id}
-                className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-4 py-3"
+                className="flex items-center justify-between bg-surface px-4 py-3"
               >
                 <div className="flex items-center gap-3">
-                  <Laptop className="h-5 w-5 text-indigo-400" />
+                  <Laptop className="h-5 w-5 text-ink" />
                   <div>
-                    <div className="flex items-center gap-2 text-sm font-medium text-white">
+                    <div className="flex items-center gap-2 text-sm font-medium text-ink">
                       <span>{d.device_name}</span>
                       {d.is_current && (
-                        <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
+                        <span className="rounded bg-selected px-1.5 py-0.5 text-[10px] text-ink">
                           当前设备
                         </span>
                       )}
                       {d.revoked_at ? (
-                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                        <span className="rounded bg-danger-wash px-1.5 py-0.5 text-[10px] text-danger">
                           已吊销
                         </span>
                       ) : (
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                          活跃
+                        <span className="rounded bg-success-wash px-1.5 py-0.5 text-[10px] text-success">
+                          已授权
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
+                    <div className="mt-0.5 text-xs text-muted">
                       {d.platform} ({d.os_version}) · 最近同步{" "}
                       {new Date(d.last_seen_at).toLocaleString()}
                     </div>
@@ -165,7 +162,7 @@ export function DevicesSecurityView() {
                   <button
                     type="button"
                     onClick={() => handleRevoke(d)}
-                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
+                    className="rounded-lg border border-danger-line bg-danger-wash px-3 py-1.5 text-xs text-danger hover:bg-danger-wash"
                   >
                     远程吊销
                   </button>
@@ -176,14 +173,12 @@ export function DevicesSecurityView() {
         </section>
 
         {/* Change Master Password */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+        <section className="border-t border-line pt-5">
           <div className="mb-4 flex items-center gap-2">
-            <KeyRound className="h-5 w-5 text-indigo-400" />
+            <KeyRound className="h-5 w-5 text-ink" />
             <div>
-              <h2 className="text-base font-semibold text-white">修改主密码</h2>
-              <p className="text-xs text-slate-400">
-                通过信封密钥重新包装 VaultKey，无需重新加密云端历史数据
-              </p>
+              <h2 className="text-base font-semibold text-ink">修改主密码</h2>
+              <p className="text-xs text-muted">新密码将用于解锁此保险库。</p>
             </div>
           </div>
 
@@ -197,7 +192,7 @@ export function DevicesSecurityView() {
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="当前主密码"
-              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 outline-none focus:border-indigo-500"
+              className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-strong"
             />
             <input
               type="password"
@@ -205,7 +200,7 @@ export function DevicesSecurityView() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="新主密码（至少 8 位）"
-              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 outline-none focus:border-indigo-500"
+              className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-strong"
             />
             <input
               type="password"
@@ -213,13 +208,13 @@ export function DevicesSecurityView() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="确认新主密码"
-              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 outline-none focus:border-indigo-500"
+              className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-strong"
             />
             <div className="sm:col-span-3 flex justify-end">
               <button
                 type="submit"
                 disabled={updatingPw}
-                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="rounded-md bg-ink px-4 py-2 text-xs font-medium text-white hover:bg-strong disabled:opacity-50"
               >
                 {updatingPw ? "更新中..." : "更新主密码"}
               </button>
@@ -228,23 +223,25 @@ export function DevicesSecurityView() {
         </section>
 
         {/* Danger Zone: Offboarding / Secure Wipe */}
-        <section className="rounded-2xl border border-rose-500/30 bg-rose-950/15 p-5">
+        <section className="rounded-lg border border-danger-line bg-danger-wash p-5">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <ShieldAlert className="mt-0.5 h-5 w-5 text-rose-400" />
+              <ShieldAlert className="mt-0.5 h-5 w-5 text-danger" />
               <div>
-                <h2 className="text-base font-semibold text-rose-200">
+                <h2 className="text-base font-semibold text-danger">
                   离职 / 归还设备安全清理
                 </h2>
-                <p className="mt-1 text-xs text-rose-300/80">
-                  一键远程吊销当前设备 Token、清除系统钥匙串缓存、卸载本机全局环境变量注入，并可选择性删除本地托管的 .env 与敏感文件。云端和其他设备的数据不受影响。
+                <p className="mt-1 text-xs text-danger">
+                  一键远程吊销当前设备
+                  Token、清除系统钥匙串缓存、卸载本机全局环境变量注入，并可选择性删除本地托管的
+                  .env 与敏感文件。云端和其他设备的数据不受影响。
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowWipeModal(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-500"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-danger px-4 py-2 text-xs font-medium text-white hover:bg-danger"
             >
               <Trash2 className="h-3.5 w-3.5" /> 安全擦除本机
             </button>
@@ -254,19 +251,20 @@ export function DevicesSecurityView() {
 
       {showWipeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-white">
+          <div className="w-full max-w-md rounded-lg border border-danger-line bg-canvas p-6 shadow-lg">
+            <h3 className="text-base font-semibold text-ink">
               确认执行本机安全擦除？
             </h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-300">
-              此操作将吊销当前设备访问权限、清空本地 SQLite 缓存、清除钥匙串密钥，并移除本机 Shell/注册表注入。
+            <p className="mt-2 text-xs leading-relaxed text-body">
+              此操作将吊销当前设备访问权限、清空本地 SQLite
+              缓存、清除钥匙串密钥，并移除本机 Shell/注册表注入。
             </p>
-            <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+            <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-body">
               <input
                 type="checkbox"
                 checked={wipeLocalFiles}
                 onChange={(e) => setWipeLocalFiles(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-800"
+                className="rounded border-line bg-wash"
               />
               同时删除本机各项目目录下由 Envo 托管的 .env 与敏感配置文件
             </label>
@@ -274,7 +272,7 @@ export function DevicesSecurityView() {
               <button
                 type="button"
                 onClick={() => setShowWipeModal(false)}
-                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs text-slate-200"
+                className="rounded-md border border-line bg-wash px-4 py-2 text-xs text-body"
               >
                 取消
               </button>
@@ -282,7 +280,7 @@ export function DevicesSecurityView() {
                 type="button"
                 disabled={wiping}
                 onClick={handleSecureWipe}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-500"
+                className="rounded-md bg-danger px-4 py-2 text-xs font-medium text-white hover:bg-danger"
               >
                 {wiping ? "擦除中..." : "确认擦除"}
               </button>

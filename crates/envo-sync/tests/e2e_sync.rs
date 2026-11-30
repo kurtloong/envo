@@ -11,12 +11,14 @@ use envo_sync::{
 use tempfile::TempDir;
 
 #[tokio::test]
-#[ignore = "requires live local wrangler dev server via ENVO_TEST_SERVER_URL"]
+#[ignore = "requires an empty test vault at ENVO_TEST_SERVER_URL"]
 async fn live_wrangler_multi_device_e2e() {
     let server_url = std::env::var("ENVO_TEST_SERVER_URL")
         .unwrap_or_else(|_| "http://127.0.0.1:8789".into());
     let setup_token = std::env::var("ENVO_TEST_SETUP_TOKEN")
         .unwrap_or_else(|_| "e2e-setup-token".into());
+
+    let password = uuid::Uuid::new_v4().to_string();
 
     // Device A setup (macOS work laptop)
     let dir_a = TempDir::new().unwrap();
@@ -45,7 +47,7 @@ async fn live_wrangler_multi_device_e2e() {
     );
 
     let recovery_key = engine_a
-        .init_vault(&server_url, &setup_token, "Company-Mac-A", "MasterPass!999")
+        .init_vault(&server_url, &setup_token, "Company-Mac-A", &password)
         .await
         .expect("init vault failed");
     assert!(recovery_key.starts_with("ENVO-"));
@@ -100,7 +102,7 @@ async fn live_wrangler_multi_device_e2e() {
     );
 
     engine_b
-        .login_device(&server_url, "Home-Win-B", "MasterPass!999")
+        .login_device(&server_url, "Home-Win-B", &password)
         .await
         .expect("login device B failed");
     engine_b

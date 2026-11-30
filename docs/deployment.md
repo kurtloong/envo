@@ -20,11 +20,13 @@ mise exec -- pnpm --filter @envo/server exec wrangler login
 
 ```bash
 # 创建 D1 数据库
-mise exec -- pnpm --filter @envo/server exec wrangler d1 create envo-db
+mise exec -- pnpm --filter @envo/server exec wrangler d1 create envo-db --location apac
 
 # 创建 R2 存储桶
-mise exec -- pnpm --filter @envo/server exec wrangler r2 bucket create envo-blobs
+mise exec -- pnpm --filter @envo/server exec wrangler r2 bucket create envo-blobs --location apac
 ```
+
+仓库的 Worker 配置使用香港区域提示 `aws:ap-east-1`。D1 和 R2 的 `apac` 是亚太位置偏好，具体机房由 Cloudflare 分配。
 
 将第一条命令输出的 `database_id` 填入 [apps/server/wrangler.toml](../apps/server/wrangler.toml) 中的 `[[d1_databases]]` 配置段：
 

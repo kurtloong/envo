@@ -6,9 +6,10 @@ import {
   RefreshCw,
   Settings,
   Shield,
-  ShieldCheck,
+  Monitor,
   Terminal,
 } from "lucide-react";
+import { Wordmark } from "./Wordmark";
 import { api } from "../lib/api";
 import { type NavTab, useAppStore } from "../store/useAppStore";
 
@@ -20,6 +21,7 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
   const appState = useAppStore((s) => s.appState);
   const activeTab = useAppStore((s) => s.activeTab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const mayLeaveEditor = useAppStore((s) => s.mayLeaveEditor);
   const conflicts = useAppStore((s) => s.conflicts);
   const syncing = useAppStore((s) => s.syncing);
   const triggerSync = useAppStore((s) => s.triggerSync);
@@ -31,11 +33,11 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
     icon: typeof FolderGit2;
     badge?: number;
   }> = [
-    { id: "projects", label: "项目配置", icon: FolderGit2 },
+    { id: "projects", label: "项目", icon: FolderGit2 },
     { id: "global_env", label: "全局环境变量", icon: Terminal },
     {
       id: "conflicts",
-      label: "冲突中心",
+      label: "同步冲突",
       icon: AlertTriangle,
       badge: conflicts.length,
     },
@@ -44,26 +46,18 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
   ];
 
   async function handleLock() {
+    if (!(await mayLeaveEditor())) return;
     await api.lockVault();
     await refreshAll();
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
-        <div className="flex items-center gap-2.5 border-b border-slate-800 px-4 py-4">
-          <div className="rounded-xl bg-indigo-500/20 p-2 text-indigo-400">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-white">Envo</div>
-            <div className="truncate text-[11px] text-slate-400">
-              {appState?.config.device_name}
-            </div>
-          </div>
+    <div className="flex h-screen w-screen overflow-hidden bg-surface text-ink">
+      <aside className="flex w-44 shrink-0 flex-col border-r border-line bg-canvas lg:w-52">
+        <div className="px-6 py-6">
+          <Wordmark />
         </div>
-
-        <nav className="flex-1 space-y-1 p-3">
+        <nav aria-label="主导航" className="flex-1 space-y-1 px-3">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -71,19 +65,20 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition ${
-                  active
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                }`}
+                onClick={async () => {
+                  if (activeTab !== item.id && !(await mayLeaveEditor()))
+                    return;
+                  setActiveTab(item.id);
+                }}
+                aria-current={active ? "page" : undefined}
+                className="nav-link"
               >
                 <span className="flex items-center gap-2.5">
                   <Icon className="h-4 w-4" />
                   {item.label}
                 </span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                  <span className="ml-auto rounded bg-warning-wash px-1.5 text-xs text-warning">
                     {item.badge}
                   </span>
                 )}
@@ -92,17 +87,21 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
           })}
         </nav>
 
-        <div className="space-y-2 border-t border-slate-800 p-3">
-          <div className="px-1 text-[11px] text-slate-500">
+        <div className="space-y-2 border-t border-line p-4">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <Monitor size={15} />
+            <span className="truncate">{appState?.config.device_name}</span>
+          </div>
+          <div className="px-1 text-[11px] text-muted">
             {appState?.last_synced_at
               ? `上次同步：${new Date(appState.last_synced_at).toLocaleTimeString()}`
-              : "端到端零知识加密"}
+              : "尚无同步记录"}
           </div>
           <button
             type="button"
             disabled={syncing}
             onClick={triggerSync}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-800 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-wash py-2 text-xs font-medium text-body hover:bg-selected disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
@@ -112,7 +111,7 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
           <button
             type="button"
             onClick={handleLock}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800 py-1.5 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-line py-1.5 text-xs text-muted hover:bg-wash hover:text-body"
           >
             <Lock className="h-3.5 w-3.5" />
             锁定保险库

@@ -1,87 +1,76 @@
-# Envo
+<h1 align="center"><img src="apps/desktop/src-tauri/icons/128x128.png" width="52" alt="" valign="middle"> Envo</h1>
 
-**面向个人多设备（公司设备 A / 家里设备 B / 出差设备 C）的端到端零知识加密环境变量与本地敏感配置同步工具。**
+<p align="center"><strong>让 .env 跟着项目走。</strong></p>
+<p align="center">
+  在 Mac 和 Windows 之间同步开发配置。换台电脑克隆仓库，Envo 会认出项目，<br>
+  把环境变量和本地配置文件还原到位。文件在设备上加密，同步服务由你自己托管。
+</p>
+<p align="center">
+  <strong><a href="#开始使用">获取桌面端</a></strong> &nbsp; · &nbsp;
+  <a href="docs/deployment.md">部署同步服务</a> &nbsp; · &nbsp;
+  <a href="docs/development.md">开发文档</a>
+</p>
 
-当你在公司设备 A 调好几十个环境变量、本地配置文件或系统全局 Token 并推送业务代码后，回到家打开设备 B `git clone` 或拉取代码，Envo 客户端会自动识别项目并将 `.env*`、任意本地敏感配置（如 `config.local.json`、`application-local.yml`、`*.pem`）以及系统/Shell 全局环境变量无缝还原到位。
+<p align="center"><a href="docs/media/workspace.webp"><img src="docs/media/workspace.webp" width="1000" alt="Envo 的项目工作区。左侧切换项目，中间按文件编辑环境变量，右下角是菜单栏里的同步与锁定面板。"></a></p>
 
----
+## 用 Envo 管理开发环境
 
-## 核心特性
+<table>
+<tr>
+<td width="44%" valign="middle">
 
-- **端到端零知识加密（E2EE）**：
-  - 主密码在本地经 `Argon2id` + `HKDF-SHA256` 派生出隔离的 `KEK`（绝不离开本机）与 `AuthKey`（服务端鉴权）。
-  - 采用 `KEK / DEK` 信封加密（`AES-256-GCM` + 上下文 AAD 绑定），支持导出带校验和的 **恢复密钥（Recovery Key）** 与无痛修改主密码。
-  - 项目名、Git Remote、文件路径均在本地加密；Cloudflare D1 仅存 `HMAC-SHA256` 盲索引，服务端连仓库名都看不到。
-- **全形态覆盖**：
-  - **项目 `.env*`**：无损解析与序列化、键值级三方自动合并、逐 Key 冲突可视化 Diff。
-  - **任意本地敏感文件**：支持通过 Glob 规则自动发现或手动勾选/拖入，保留 `0600` 权限、文本预览与哈希冲突保护。
-  - **系统 / Shell 全局环境变量**：macOS 自动写入 `0600` 权限的 `~/.envo/env.sh` 挂载至 `~/.zshrc`（并可选同步 `launchctl setenv` 供 IDE 读取）；Windows 写入当前用户注册表 `HKCU\Environment` 并广播 `WM_SETTINGCHANGE`。保护 `PATH` 等系统关键变量，支持一键干净卸载。
-- **跨设备/跨系统防互冲**：
-  - 每个 Key 支持 **平台作用域（全平台 / 仅 macOS / 仅 Windows）** 与 **本机策略（共享基础值 / 仅本机覆写 / 本机忽略）**。修改已开启本机覆写的 Key 不会污染其他设备。
-- **Git 工作区自动发现与零运维云端**：
-  - 归一化 Git Remote 指纹（自动忽略 SSH/HTTPS 协议差异），新 `git clone` 的项目自动识别并还原配置；非 Git 目录支持手动绑定。
-  - 服务端部署在 **Cloudflare Workers + D1 + R2**，支持每项目 50 版历史快照回滚与远程一键吊销设备 / 离职安全擦除。
+### 换台电脑，接着开发
 
----
+在公司把 `.env.local` 和 `config.local.json` 加入项目。回家登录同一个保险库，将仓库克隆到已添加的工作区。即使一边用 SSH、一边用 HTTPS，Envo 也能匹配仓库并还原文件。
 
-## Monorepo 结构
+</td>
+<td width="56%"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/repo-sync-still.png"><img src="docs/media/repo-sync.webp" width="100%" alt="流程示意：在家里的电脑克隆 web-console，进入目录，同步后可以看到 .env.local 和 config.local.json。"></picture></td>
+</tr>
+<tr>
+<td valign="middle">
 
-```text
-envo/
-├── mise.toml                 # 统一开发环境（Node 22.23.2 / pnpm 9.15.9 / Rust 1.100.1）与任务脚本
-├── crates/
-│   ├── envo-crypto/      # Argon2id, HKDF, KEK/DEK 信封, AES-256-GCM, 盲索引, RecoveryKey
-│   ├── envo-dotenv/      # 无损 .env 解析/渲染, 分层合成, 键值级三方合并
-│   ├── envo-platform/    # Git 指纹, 工作区扫描, 原生钥匙串, macOS/Windows 全局环境变量托管
-│   └── envo-sync/        # 本地加密缓存与基线库, 回声抑制文件监听, 同步状态机, API 客户端
-├── packages/
-│   └── protocol/             # 共享 REST API TypeScript 契约
-└── apps/
-    ├── server/               # Cloudflare Workers (Hono + D1 + R2) 零知识同步服务端
-    └── desktop/              # Tauri v2 (Rust + React/TypeScript + Tailwind CSS) 托盘桌面客户端
-```
+### 给这台电脑留一个例外
 
----
+办公室连接共享 API，家里的电脑要连本地服务。在编辑器里将 `API_ENDPOINT` 设为「仅本机覆写」，其他设备继续使用共享地址。每个键也可以限定平台或在本机忽略。
 
-## 本地开发指南（使用 `mise` 管理环境）
+</td>
+<td><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/device-override-still.png"><img src="docs/media/device-override.webp" width="100%" alt="变量编辑器局部，API_ENDPOINT 的本机策略已切换为仅本机覆写，共享值仍然保留。"></picture></td>
+</tr>
+<tr>
+<td valign="middle">
 
-本项目使用 [`mise`](https://mise.jdx.dev/) 统一锁定 Node、pnpm 和 Rust 工具链版本：
+### 同一个键改了两次，由你选
 
-```bash
-# 1. 信任并安装 mise.toml 中声明的全部工具链
-mise trust
-mise install
+两端分别修改不同的变量时，Envo 自动合并。若都改了 `LOG_LEVEL`，打开「同步冲突」就能对照基线、本地和远端值。需要找回昨天的配置时，从文件历史里预览并恢复。
 
-# 2. 安装 JS/TS 依赖并验证工具链
-mise run setup
+</td>
+<td><img src="docs/media/conflict.webp" width="100%" alt="冲突示例：LOG_LEVEL 的共同基线为 info，本机改为 debug，远端改为 warn。"></td>
+</tr>
+</table>
 
-# 3. 运行全量测试（Rust Workspace + Server Vitest 集成测试）
-mise run test
+项目以外的 Token 可以放进「全局环境变量」，供本机多个项目使用。日常查看同步时间、手动同步或锁定保险库，点菜单栏或通知区域里的 Envo 图标即可。
 
-# 4. 运行 Clippy 与 TypeScript 类型检查
-mise run lint
-```
+## 开始使用
 
-### 启动本地开发
+| 你的电脑 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | macOS arm64 的 `.dmg` |
+| macOS · Intel 芯片 | macOS x64 的 `.dmg` |
+| Windows · x64 | `.exe` 或 `.msi` |
 
-```bash
-# 终端 1：初始化本地 D1 数据库并启动 Cloudflare Workers 本地服务端
-mise exec -- pnpm --filter @envo/server exec wrangler d1 migrations apply envo-db --local
-mise exec -- sh -c 'echo "SETUP_TOKEN=dev-setup-token" > apps/server/.dev.vars'
-mise run dev:server
+在 [GitHub Releases](https://github.com/kurtloong/envo/releases) 查看正式版本，也可以从[成功的 CI 构建](https://github.com/kurtloong/envo/actions/workflows/ci.yml)取得测试安装包，或[直接从源码运行](docs/development.md)。
 
-# 终端 2：启动 Tauri v2 桌面端开发模式
-mise run dev:desktop
-```
+1. **部署自己的同步服务。** 按[部署指南](docs/deployment.md)创建 Cloudflare Worker、D1 和 R2，记下服务地址与一次性初始化口令。
+2. **连接第一台电脑。** 在 Envo 输入服务地址，用初始化口令创建保险库，保存恢复密钥。到「项目」里绑定本地目录，选择要同步的配置。
+3. **连接另一台电脑。** 用相同的服务地址和主密码登录，添加代码所在的工作区。在工作区内克隆仓库后，Envo 会在同步时还原配置。非 Git 目录可以手动绑定。
 
-### 打包桌面安装包
+<details>
+<summary><strong>哪些数据会发送到服务端？</strong></summary>
 
-```bash
-mise run build:desktop
-```
+设备使用 AES-256-GCM 加密配置内容、项目名、Git remote 和文件路径。服务端用盲索引匹配项目，D1 存放索引、加密元数据和同步记录，R2 存放配置密文及历史版本。默认每个配置项保留最近 50 个版本。
 
----
+主密码在客户端通过 Argon2id 与 HKDF-SHA256 派生密钥。忘记主密码时可以使用恢复密钥。设备丢失时，可在另一台设备的「设备与安全」中吊销其访问权限。
 
-## 部署自建服务端（Cloudflare Workers 零运维）
+</details>
 
-详细步骤请查看 [部署文档 (docs/deployment.md)](docs/deployment.md)。
+[本地开发与构建](docs/development.md) · [CLI 与 MCP](docs/development.md#cli-与-mcp) · [参与贡献](CONTRIBUTING.md)

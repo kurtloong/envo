@@ -8,11 +8,7 @@ import type {
 } from "../lib/types";
 
 export type NavTab =
-  | "projects"
-  | "global_env"
-  | "conflicts"
-  | "devices"
-  | "settings";
+  "projects" | "global_env" | "conflicts" | "devices" | "settings";
 
 export interface ToastMessage {
   id: string;
@@ -28,6 +24,9 @@ interface AppStore {
   selectedProjectId: string | null;
   activeTab: NavTab;
   syncing: boolean;
+  unsaved: boolean;
+  setUnsaved: (value: boolean) => void;
+  mayLeaveEditor: () => Promise<boolean>;
   toasts: ToastMessage[];
   historyItemId: string | null;
   historyItemLabel: string | null;
@@ -43,6 +42,17 @@ interface AppStore {
   triggerSync: () => Promise<void>;
 }
 
+function selectExistingProject(
+  projects: ProjectView[],
+  selectedId: string | null,
+) {
+  return projects.some(({ project }) => project.project_id === selectedId)
+    ? selectedId
+    : (projects[0]?.project.project_id ?? null);
+}
+
+let refreshGeneration = 0;
+
 export const useAppStore = create<AppStore>((set, get) => ({
   appState: null,
   projects: [],
@@ -51,6 +61,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
   selectedProjectId: null,
   activeTab: "projects",
   syncing: false,
+  unsaved: false,
+  setUnsaved: (unsaved) => set({ unsaved }),
+  mayLeaveEditor: async () =>
+    !get().unsaved || window.confirm("变量修改尚未保存，确定放弃并离开吗？"),
   toasts: [],
   historyItemId: null,
   historyItemLabel: null,
@@ -73,41 +87,24 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
   refreshAll: async () => {
+    const generation = ++refreshGeneration;
     try {
       const appState = await api.getAppState();
-      set({ appState });
-      if (appState.lock_state === "unlocked") {
-        const [projects, conflicts] = await Promise.all([
-          api.listProjects(),
-          api.listConflicts(),
-        ]);
-        set((s) => ({
-          projects,
-          conflicts,
-          selectedProjectId:
-            s.selectedProjectId &&
-            projects.some((p) => p.project.project_id === s.selectedProjectId)
-              ? s.selectedProjectId
-              : projects[0]?.project.project_id ?? null,
-        }));
+      if (generation !== refreshGeneration) return;
+      if (appState.lock_state !== "unlocked") {
+        set({ appState, projects: [], conflicts: [], selectedProjectId: null, historyItemId: null, historyItemLabel: null });
+        return;
       }
+      set({ appState });
+      const [projects, conflicts] = await Promise.all([api.listProjects(), api.listConflicts()]);
+      if (generation !== refreshGeneration) return;
+      set((s) => ({ projects, conflicts, selectedProjectId: selectExistingProject(projects, s.selectedProjectId) }));
     } catch (err) {
-      get().pushToast("error", String(err));
+      if (generation === refreshGeneration) get().pushToast("error", String(err));
     }
   },
 
-  refreshProjectsAndConflicts: async () => {
-    try {
-      const [appState, projects, conflicts] = await Promise.all([
-        api.getAppState(),
-        api.listProjects(),
-        api.listConflicts(),
-      ]);
-      set({ appState, projects, conflicts });
-    } catch (err) {
-      get().pushToast("error", String(err));
-    }
-  },
+  refreshProjectsAndConflicts: () => get().refreshAll(),
 
   triggerSync: async () => {
     if (get().syncing) return;

@@ -127,12 +127,7 @@ impl SyncEngine {
         } else {
             VaultLockState::Locked
         };
-        let items = self.store.list_all_items().unwrap_or_default();
-        let conflict_count = items
-            .iter()
-            .filter(|i| i.status == ItemStatus::Conflict)
-            .count();
-        let project_count = self.store.list_projects(false).map(|p| p.len()).unwrap_or(0);
+        let (project_count, conflict_count) = self.store.status_counts()?;
         let last_synced_at = *self.last_synced_at.lock().unwrap();
         Ok(AppStateView {
             lock_state,
@@ -391,7 +386,7 @@ impl SyncEngine {
             .try_into()
             .map_err(|_| SyncError::Other(anyhow::anyhow!("invalid cached vault key length")))?;
         let vk = Zeroizing::new(arr);
-        let _subkeys = derive_vault_subkeys(&vk)?;
+        self.store.encrypt_legacy_conflicts(&derive_vault_subkeys(&vk)?)?;
 
         *self.session.lock().unwrap() = Some(UnlockedSession {
             vault_key: vk,
@@ -411,8 +406,8 @@ impl SyncEngine {
     }
 
     pub fn lock(&self) -> Result<()> {
+        self.secrets.delete_secret(SECRET_VAULT_KEY)?;
         *self.session.lock().unwrap() = None;
-        let _ = self.secrets.delete_secret(SECRET_VAULT_KEY);
         self.emit(EngineEvent::LockStateChanged {
             lock_state: VaultLockState::Locked,
         });
@@ -455,6 +450,7 @@ impl SyncEngine {
     }
 
     fn persist_session(&self, vault_key: Zeroizing<[u8; 32]>, token: String) -> Result<()> {
+        self.store.encrypt_legacy_conflicts(&derive_vault_subkeys(&vault_key)?)?;
         let vk_b64 = Zeroizing::new(B64.encode(*vault_key));
         self.secrets
             .set_secret(SECRET_VAULT_KEY, &vk_b64)
@@ -494,15 +490,11 @@ impl SyncEngine {
         let mut views = Vec::with_capacity(projects.len());
         for project in projects {
             let bindings = self.store.list_bindings(Some(&project.project_id))?;
-            let items = self.store.list_items_for_project(&project.project_id)?;
-            let conflict_count = items
-                .iter()
-                .filter(|i| i.status == ItemStatus::Conflict)
-                .count();
+            let (item_count, conflict_count) = self.store.project_item_counts(&project.project_id)?;
             views.push(ProjectView {
                 project,
                 bindings,
-                item_count: items.len(),
+                item_count,
                 conflict_count,
             });
         }
@@ -1161,11 +1153,8 @@ impl SyncEngine {
         self.scan_and_mark_local_disk_changes(&subkeys, &cfg)?;
 
         // 3. Push any dirty local items
-        let all_items = self.store.list_all_items()?;
-        for mut item in all_items {
-            if item.status != ItemStatus::Dirty {
-                continue;
-            }
+        let dirty_items = self.store.list_items_by_status(Some(ItemStatus::Dirty))?;
+        for mut item in dirty_items {
             if let Some(ref pid) = item.project_id {
                 if let Some(proj) = self.store.get_project(pid)? {
                     if !proj.auto_sync {
@@ -1214,7 +1203,7 @@ impl SyncEngine {
                     self.load_effective_local_payload(&subkeys, &global_item)?
                 {
                     let eff = p.effective_map(&cfg.device_id, self.platform);
-                    let _ = self.global_env.apply(&eff, cfg.enable_launchctl);
+                    self.global_env.apply(&eff, cfg.enable_launchctl)?;
                     report.global_env_applied = true;
                 }
             }
@@ -1228,22 +1217,20 @@ impl SyncEngine {
     }
 
     pub fn list_conflicts(&self) -> Result<Vec<ConflictView>> {
+        let (_, subkeys, _) = self.require_unlocked()?;
         let projects: BTreeMap<String, String> = self
             .store
             .list_projects(true)?
             .into_iter()
             .map(|p| (p.project_id, p.name))
             .collect();
-        let items = self.store.list_all_items()?;
+        let items = self.store.list_items_by_status(Some(ItemStatus::Conflict))?;
         let mut out = Vec::new();
         for item in items {
-            if item.status != ItemStatus::Conflict {
-                continue;
-            }
             let Some(ref cj) = item.conflict_json else {
                 continue;
             };
-            let conflict: StoredConflict = serde_json::from_str(cj)?;
+            let conflict: StoredConflict = decrypt_conflict(&subkeys, &item.item_id, cj)?;
             let project_name = item
                 .project_id
                 .as_ref()
@@ -1281,7 +1268,7 @@ impl SyncEngine {
             remote_payload,
             local_payload,
             conflicts,
-        } = serde_json::from_str(cj)?
+        } = decrypt_conflict(&subkeys, &item.item_id, cj)?
         else {
             return Err(SyncError::Other(anyhow::anyhow!("expected dotenv conflict")));
         };
@@ -1381,7 +1368,7 @@ impl SyncEngine {
             remote_rev,
             remote_payload,
             local_payload,
-        } = serde_json::from_str(cj)?
+        } = decrypt_conflict(&subkeys, &item.item_id, cj)?
         else {
             return Err(SyncError::Other(anyhow::anyhow!("expected file conflict")));
         };
@@ -1614,7 +1601,7 @@ impl SyncEngine {
         }
 
         if delete_local_secret_files {
-            let items = self.store.list_all_items().unwrap_or_default();
+            let items = self.store.list_items_by_status(None).unwrap_or_default();
             for item in items {
                 if let Some(ref pid) = item.project_id {
                     if let Ok(bindings) = self.store.list_bindings(Some(pid)) {
@@ -1962,7 +1949,7 @@ impl SyncEngine {
                         conflicts: merge_res.conflicts,
                     };
                     item.remote_payload_enc = Some(remote_local_enc.to_vec());
-                    item.conflict_json = Some(serde_json::to_string(&stored)?);
+                    item.conflict_json = Some(encrypt_conflict(subkeys, &item.item_id, &serde_json::to_vec(&stored)?)?);
                     item.status = ItemStatus::Conflict;
                     self.store.upsert_item(item)?;
                     report.conflicts.push(item.rel_path.clone());
@@ -1987,7 +1974,7 @@ impl SyncEngine {
                         local_payload: local_file.clone(),
                     };
                     item.remote_payload_enc = Some(remote_local_enc.to_vec());
-                    item.conflict_json = Some(serde_json::to_string(&stored)?);
+                    item.conflict_json = Some(encrypt_conflict(subkeys, &item.item_id, &serde_json::to_vec(&stored)?)?);
                     item.status = ItemStatus::Conflict;
                     self.store.upsert_item(item)?;
                     report.conflicts.push(item.rel_path.clone());
@@ -2353,6 +2340,15 @@ fn item_blob_aad(project_id: Option<&str>, item_id: &str, rev: i64, key_epoch: u
         "v1|item_blob|{}|{item_id}|{rev}|{key_epoch}",
         project_id.unwrap_or("global")
     )
+}
+
+pub(crate) fn encrypt_conflict(subkeys: &VaultSubkeys, item_id: &str, json: &[u8]) -> Result<String> {
+    Ok(encrypt_aead_b64(&subkeys.local_key, json, format!("conflict:v1:{item_id}").as_bytes())?)
+}
+
+fn decrypt_conflict(subkeys: &VaultSubkeys, item_id: &str, encoded: &str) -> Result<StoredConflict> {
+    let json = decrypt_aead_b64(&subkeys.local_key, encoded, format!("conflict:v1:{item_id}").as_bytes())?;
+    Ok(serde_json::from_slice(&json)?)
 }
 
 fn local_cache_aad(item_id: &str) -> String {

@@ -15,7 +15,7 @@ export function syncRoutes() {
   app.get("/changes", async (c) => {
     const since = Math.max(0, Number(c.req.query("since") ?? "0") || 0);
     const limitRaw = Number(c.req.query("limit") ?? "200") || 200;
-    const limit = Math.min(500, Math.max(1, limitRaw));
+    const limit = Math.min(500, Math.max(1, Math.trunc(limitRaw)));
 
     const eventsRes = await c.env.DB.prepare(
       `SELECT seq, entity_type, entity_id, action, rev, device_id, created_at
@@ -41,25 +41,23 @@ export function syncRoutes() {
 
     let projects: ProjectDto[] = [];
     if (projectIds.length > 0) {
-      const placeholders = projectIds.map(() => "?").join(", ");
       const res = await c.env.DB.prepare(
         `SELECT project_id, remote_hmac, encrypted_meta, updated_at, deleted_at
-         FROM projects WHERE project_id IN (${placeholders})`,
+         FROM projects WHERE project_id IN (SELECT value FROM json_each(?))`,
       )
-        .bind(...projectIds)
+        .bind(JSON.stringify(projectIds))
         .all<ProjectDto>();
       projects = res.results ?? [];
     }
 
     let items: ItemDto[] = [];
     if (itemIds.length > 0) {
-      const placeholders = itemIds.map(() => "?").join(", ");
       const res = await c.env.DB.prepare(
         `SELECT item_id, project_id, item_type, path_hmac, encrypted_meta, current_rev,
                 content_hmac, updated_by_device_id, updated_at, deleted_at
-         FROM items WHERE item_id IN (${placeholders})`,
+         FROM items WHERE item_id IN (SELECT value FROM json_each(?))`,
       )
-        .bind(...itemIds)
+        .bind(JSON.stringify(itemIds))
         .all<ItemDto>();
       items = res.results ?? [];
     }
