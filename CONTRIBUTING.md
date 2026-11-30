@@ -33,9 +33,9 @@ PR 的 CI 使用只读仓库权限，测试使用本地数据。GitHub 可能要
 
 ### macOS 分发签名
 
-本机构建和 PR 测试包使用临时签名。CI 挂载每个 DMG，验证实际应用的架构和完整签名。正式标签使用 Developer ID Application 签名，向 Apple 提交公证并验证应用、磁盘镜像的公证票据和 Gatekeeper 评估结果。
+默认通过 GitHub Releases 分发时，Tauri 使用临时签名签署完整的应用包，无需 Apple 开发者账号。CI 挂载每个 DMG，验证实际应用的架构和签名。临时签名可用于校验应用完整性；在其他 Mac 上首次打开时，系统仍可能提示无法验证开发者，受管设备也可能限制运行。
 
-维护者在仓库的 **Settings → Secrets and variables → Actions** 配置以下仓库 Secrets：
+如需 Apple 验证的站外分发，在 **Settings → Secrets and variables → Actions** 配置下列 Secrets，然后将仓库变量 `MACOS_NOTARIZE` 设为 `true`。启用后，正式标签使用 Developer ID Application 签名并提交 Apple 公证。票据和 Gatekeeper 评估均通过后发布；启用时缺少凭据会导致发布失败。
 
 | 名称 | 值 |
 | --- | --- |
