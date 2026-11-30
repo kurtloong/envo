@@ -45,12 +45,12 @@ pub struct FileWatcherService {
     echo_guard: EchoGuard,
     watcher: Mutex<Option<RecommendedWatcher>>,
     watched_paths: Mutex<Vec<PathBuf>>,
-    tx: mpsc::UnboundedSender<PathBuf>,
+    tx: mpsc::Sender<()>,
 }
 
 impl FileWatcherService {
-    pub fn new(echo_guard: EchoGuard) -> (Self, mpsc::UnboundedReceiver<PathBuf>) {
-        let (tx, rx) = mpsc::unbounded_channel();
+    pub fn new(echo_guard: EchoGuard) -> (Self, mpsc::Receiver<()>) {
+        let (tx, rx) = mpsc::channel(1);
         let service = Self {
             echo_guard,
             watcher: Mutex::new(None),
@@ -62,11 +62,13 @@ impl FileWatcherService {
 
     pub fn update_watches(&self, dirs: &[PathBuf]) -> anyhow::Result<()> {
         let mut watched = self.watched_paths.lock().expect("watched paths poisoned");
-        let normalized: Vec<PathBuf> = dirs
+        let mut normalized: Vec<PathBuf> = dirs
             .iter()
             .filter(|p| p.is_dir())
             .cloned()
             .collect();
+        normalized.sort();
+        normalized.dedup();
         if *watched == normalized && self.watcher.lock().unwrap().is_some() {
             return Ok(());
         }
@@ -75,6 +77,7 @@ impl FileWatcherService {
         let guard = self.echo_guard.clone();
         let mut new_watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
             if let Ok(ev) = res {
+                if matches!(ev.kind, notify::EventKind::Access(_)) { return; }
                 for path in ev.paths {
                     let s = path.to_string_lossy();
                     if s.contains("/.git/")
@@ -89,13 +92,15 @@ impl FileWatcherService {
                     if guard.is_echo(&path) {
                         continue;
                     }
-                    let _ = tx.send(path);
+                    // The receiver rescans all bindings; one pending signal covers the burst.
+                    let _ = tx.try_send(());
+                    break;
                 }
             }
         })?;
 
         for dir in &normalized {
-            let _ = new_watcher.watch(dir, RecursiveMode::Recursive);
+            new_watcher.watch(dir, RecursiveMode::Recursive)?;
         }
 
         *self.watcher.lock().expect("watcher mutex poisoned") = Some(new_watcher);

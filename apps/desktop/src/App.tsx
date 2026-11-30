@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "./lib/api";
 import { useAppStore } from "./store/useAppStore";
@@ -13,6 +13,7 @@ import { SettingsView } from "./components/SettingsView";
 import { SidebarLayout } from "./components/SidebarLayout";
 
 export default function App() {
+  const [backupPending, setBackupPending] = useState(false);
   const appState = useAppStore((s) => s.appState);
   const activeTab = useAppStore((s) => s.activeTab);
   const toasts = useAppStore((s) => s.toasts);
@@ -38,9 +39,11 @@ export default function App() {
         );
         refreshAll();
       } else if (ev.type === "device_revoked") {
+        setBackupPending(false);
         pushToast("error", "当前设备访问权限已被吊销");
         refreshAll();
       } else if (ev.type === "lock_state_changed") {
+        if (ev.lock_state !== "unlocked") setBackupPending(false);
         refreshAll();
       } else if (ev.type === "sync_error") {
         pushToast("error", ev.message);
@@ -57,11 +60,13 @@ export default function App() {
   return (
     <>
       {!appState ? (
-        <div className="flex h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        <div className="flex h-screen items-center justify-center bg-surface text-xs text-muted">
           正在加载 Envo...
         </div>
-      ) : lockState === "uninitialized" || lockState === "revoked" ? (
-        <OnboardingView />
+      ) : lockState === "uninitialized" ||
+        lockState === "revoked" ||
+        (backupPending && lockState === "unlocked") ? (
+        <OnboardingView onBackupPending={setBackupPending} />
       ) : lockState === "locked" ? (
         <LockScreenView />
       ) : (
@@ -74,7 +79,7 @@ export default function App() {
         </SidebarLayout>
       )}
 
-      <RevisionHistoryDrawer />
+      {lockState === "unlocked" && !backupPending && <RevisionHistoryDrawer />}
 
       {/* Toast stack */}
       {toasts.length > 0 && (
@@ -82,19 +87,20 @@ export default function App() {
           {toasts.map((t) => (
             <div
               key={t.id}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs shadow-xl ${
+              className={`flex items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs shadow-md ${
                 t.kind === "error"
-                  ? "border-rose-500/40 bg-rose-950/90 text-rose-100"
+                  ? "border-danger-line bg-danger-wash text-danger"
                   : t.kind === "success"
-                    ? "border-emerald-500/40 bg-emerald-950/90 text-emerald-100"
-                    : "border-slate-700 bg-slate-900/95 text-slate-100"
+                    ? "border-success-line bg-success-wash text-success"
+                    : "border-line bg-canvas text-ink"
               }`}
             >
               <span>{t.text}</span>
               <button
                 type="button"
+                aria-label="关闭通知"
                 onClick={() => dismissToast(t.id)}
-                className="text-slate-400 hover:text-white"
+                className="text-muted hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

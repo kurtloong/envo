@@ -1,87 +1,120 @@
 # Envo
 
-**面向个人多设备（公司设备 A / 家里设备 B / 出差设备 C）的端到端零知识加密环境变量与本地敏感配置同步工具。**
+**在自己的 Mac 和 Windows 电脑之间，加密同步开发配置。**
 
-当你在公司设备 A 调好几十个环境变量、本地配置文件或系统全局 Token 并推送业务代码后，回到家打开设备 B `git clone` 或拉取代码，Envo 客户端会自动识别项目并将 `.env*`、任意本地敏感配置（如 `config.local.json`、`application-local.yml`、`*.pem`）以及系统/Shell 全局环境变量无缝还原到位。
+在公司配好了 `.env.local`，回家 clone 项目时，Git 只带回了代码。把两台电脑连接到同一个 Envo 保险库后，Envo 会在工作区里识别同一仓库，把已纳管的配置还原到项目目录。家里电脑需要单独用一个端口？给这个变量设置本机覆写就行。
 
----
+[首次使用](#首次使用) · [自建同步服务](docs/deployment.md) · [从源码运行](#从源码运行) · [下载 PowerPoint 演示](docs/media/envo-tour.pptx?raw=true)
 
-## 核心特性
+![Envo 五页功能演示：选择项目文件、匹配 SSH 与 HTTPS 仓库地址、在家里覆写端口，以及逐键处理同步冲突。](docs/media/envo-tour.gif)
 
-- **端到端零知识加密（E2EE）**：
-  - 主密码在本地经 `Argon2id` + `HKDF-SHA256` 派生出隔离的 `KEK`（绝不离开本机）与 `AuthKey`（服务端鉴权）。
-  - 采用 `KEK / DEK` 信封加密（`AES-256-GCM` + 上下文 AAD 绑定），支持导出带校验和的 **恢复密钥（Recovery Key）** 与无痛修改主密码。
-  - 项目名、Git Remote、文件路径均在本地加密；Cloudflare D1 仅存 `HMAC-SHA256` 盲索引，服务端连仓库名都看不到。
-- **全形态覆盖**：
-  - **项目 `.env*`**：无损解析与序列化、键值级三方自动合并、逐 Key 冲突可视化 Diff。
-  - **任意本地敏感文件**：支持通过 Glob 规则自动发现或手动勾选/拖入，保留 `0600` 权限、文本预览与哈希冲突保护。
-  - **系统 / Shell 全局环境变量**：macOS 自动写入 `0600` 权限的 `~/.envo/env.sh` 挂载至 `~/.zshrc`（并可选同步 `launchctl setenv` 供 IDE 读取）；Windows 写入当前用户注册表 `HKCU\Environment` 并广播 `WM_SETTINGCHANGE`。保护 `PATH` 等系统关键变量，支持一键干净卸载。
-- **跨设备/跨系统防互冲**：
-  - 每个 Key 支持 **平台作用域（全平台 / 仅 macOS / 仅 Windows）** 与 **本机策略（共享基础值 / 仅本机覆写 / 本机忽略）**。修改已开启本机覆写的 Key 不会污染其他设备。
-- **Git 工作区自动发现与零运维云端**：
-  - 归一化 Git Remote 指纹（自动忽略 SSH/HTTPS 协议差异），新 `git clone` 的项目自动识别并还原配置；非 Git 目录支持手动绑定。
-  - 服务端部署在 **Cloudflare Workers + D1 + R2**，支持每项目 50 版历史快照回滚与远程一键吊销设备 / 离职安全擦除。
+## 哪些配置可以同步？
 
----
+| 配置 | 例子 | 在 Envo 中怎么管理 |
+| --- | --- | --- |
+| 项目环境变量 | `.env`、`.env.local` | 按键编辑，为每个变量选择共享值、本机覆写或本机忽略，也可以指定仅在 macOS 或 Windows 生效。 |
+| 项目中的其他文件 | `config.local.json`、`application-local.yml`、证书文件 | 在项目中选择「添加已有文件」，或设置 Glob 规则自动发现。内容按整个文件同步。 |
+| 多个项目共用的变量 | Shell 或开发工具读取的 Token | 在「全局环境变量」中管理。macOS 通过 `~/.zshrc` 加载 `~/.envo/env.sh`，可选同步到 `launchctl`。Windows 写入当前用户的 `HKCU\Environment`。 |
 
-## Monorepo 结构
+## 首次使用
 
-```text
-envo/
-├── mise.toml                 # 统一开发环境（Node 22.23.2 / pnpm 9.15.9 / Rust 1.100.1）与任务脚本
-├── crates/
-│   ├── envo-crypto/      # Argon2id, HKDF, KEK/DEK 信封, AES-256-GCM, 盲索引, RecoveryKey
-│   ├── envo-dotenv/      # 无损 .env 解析/渲染, 分层合成, 键值级三方合并
-│   ├── envo-platform/    # Git 指纹, 工作区扫描, 原生钥匙串, macOS/Windows 全局环境变量托管
-│   └── envo-sync/        # 本地加密缓存与基线库, 回声抑制文件监听, 同步状态机, API 客户端
-├── packages/
-│   └── protocol/             # 共享 REST API TypeScript 契约
-└── apps/
-    ├── server/               # Cloudflare Workers (Hono + D1 + R2) 零知识同步服务端
-    └── desktop/              # Tauri v2 (Rust + React/TypeScript + Tailwind CSS) 托盘桌面客户端
-```
+1. **准备同步服务和桌面端。** 按[部署指南](docs/deployment.md)部署自己的 Cloudflare Worker，记下服务地址和初始化口令 `SETUP_TOKEN`。桌面端可以[从源码运行或打包](#从源码运行)。
+2. **在第一台电脑创建保险库。** 打开 Envo，输入服务地址，点击「连接服务」。用初始化口令、设备名和主密码创建保险库，将显示的恢复密钥单独保存。
+3. **选择一个项目。** 在「项目」中点击「绑定本地目录」，确认需要同步的文件并启用「自动同步」。也可以从托盘点「立即同步」，查看最近一次同步时间。
+4. **在另一台电脑还原配置。** 用相同服务地址和主密码登录，在「项目」中添加工作区，把同一仓库 clone 到该工作区。Envo 按 Git remote 匹配项目，支持 SSH 和 HTTPS 两种地址。没有 Git remote 的目录可以在「项目设置」中手动绑定。
 
----
+**试一次本机覆写。** 例如项目共享 `PORT=3000`，但家里的 3000 端口已被占用。在家里打开 Envo，将 `PORT` 的「本机策略」改为「仅本机覆写」，输入 `3001` 并保存同步。家里项目得到 `PORT=3001`，使用共享值的电脑继续使用 `3000`。
 
-## 本地开发指南（使用 `mise` 管理环境）
+## 两台电脑同时修改时
 
-本项目使用 [`mise`](https://mise.jdx.dev/) 统一锁定 Node、pnpm 和 Rust 工具链版本：
+- **改了不同的变量**，Envo 依据共同基线自动合并。若两边把同一个变量改成不同的值，可在「同步冲突」里对照基线、本地和远端，逐键选择或填写新值。
+- **改了同一份普通文件**，可保留本地版本、备份本地后使用远端版本，或另存副本。
+- **想撤回一次修改**，打开文件的版本历史，预览后恢复。自建服务默认给每个配置项保留最近 50 个版本。
 
-```bash
-# 1. 信任并安装 mise.toml 中声明的全部工具链
+## 加密与设备管理
+
+配置内容、项目名、Git remote 和文件路径均在客户端加密。主密码通过 Argon2id 和 HKDF-SHA256 派生用途独立的密钥，配置使用 AES-256-GCM 信封加密。Worker 通过盲索引匹配项目，D1 保存加密元数据、索引与同步记录，R2 保存配置密文和历史版本。
+
+平时可从菜单栏或通知区域查看项目数、冲突数和最近同步时间，也可直接锁定保险库。设备丢失时，可在另一台设备的「设备与安全」中吊销其访问权限。归还电脑前，可在该电脑上执行本机擦除。恢复密钥用于忘记主密码时恢复保险库。
+
+## 从源码运行
+
+在仓库根目录使用 [mise](https://mise.jdx.dev/) 安装项目锁定的 Node、pnpm 和 Rust 工具链。桌面构建还需要本机的 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/)。
+
+```sh
 mise trust
 mise install
-
-# 2. 安装 JS/TS 依赖并验证工具链
 mise run setup
-
-# 3. 运行全量测试（Rust Workspace + Server Vitest 集成测试）
-mise run test
-
-# 4. 运行 Clippy 与 TypeScript 类型检查
-mise run lint
 ```
 
-### 启动本地开发
+**终端一 · 本地同步服务**
 
-```bash
-# 终端 1：初始化本地 D1 数据库并启动 Cloudflare Workers 本地服务端
+在 `apps/server/.dev.vars` 中设置一行 `SETUP_TOKEN=dev-setup-token`，供本机首次创建保险库使用。然后初始化本地 D1 并启动 Worker。
+
+```sh
 mise exec -- pnpm --filter @envo/server exec wrangler d1 migrations apply envo-db --local
-mise exec -- sh -c 'echo "SETUP_TOKEN=dev-setup-token" > apps/server/.dev.vars'
 mise run dev:server
+```
 
-# 终端 2：启动 Tauri v2 桌面端开发模式
+**终端二 · 桌面客户端**
+
+```sh
 mise run dev:desktop
 ```
 
-### 打包桌面安装包
+在桌面端连接本地 Worker（默认 `http://127.0.0.1:8787`）。跨设备使用时，两端都需要填写同一个可访问的服务地址。
 
-```bash
-mise run build:desktop
+| 开发任务 | 命令 |
+| --- | --- |
+| 运行 Rust 与服务端测试 | `mise run test` |
+| 运行 Clippy 和 TypeScript 类型检查 | `mise run lint` |
+| 构建当前平台的桌面安装包 | `mise run build:desktop` |
+
+<details>
+<summary><strong>用 CLI 或 AI 助手检查 .env 键名</strong></summary>
+
+在支持项目 Skill 的客户端，可以直接问「对照 .env.example，我的 .env.local 缺哪些键？」。命令行工具也能列出键名、检查缺项和创建空值模板。已有模板会保留。参见 [Envo Skill](.agents/skills/envo/SKILL.md)。
+
+```sh
+cargo install --path crates/envo-dotenv --bin envo-env
+envo-env keys .env.local
+envo-env missing .env.example .env.local
+envo-env template .env.local .env.example
 ```
 
----
+支持 stdio MCP 的客户端可以使用以下配置。先安装上述 CLI 和 uv，再将路径换成本机绝对路径。Windows 可使用正斜杠，CLI 文件名为 `envo-env.exe`。uv 会在首次启动时安装 Python MCP SDK。
 
-## 部署自建服务端（Cloudflare Workers 零运维）
+```json
+{
+  "mcpServers": {
+    "envo": {
+      "command": "uv",
+      "args": [
+        "run", "--script", "/path/to/envo/.agents/skills/envo/scripts/mcp_server.py",
+        "--cli", "/absolute/path/to/envo-env",
+        "--file", "/project/.env.local",
+        "--example", "/project/.env.example"
+      ]
+    }
+  }
+}
+```
 
-详细步骤请查看 [部署文档 (docs/deployment.md)](docs/deployment.md)。
+每个连接使用配置里指定的一对本地文件。列出和比较操作只返回键名，生成的模板将所有值留空。保险库解锁和跨设备同步通过桌面端操作。
+
+</details>
+
+<details>
+<summary><strong>仓库结构</strong></summary>
+
+| 目录 | 职责 |
+| --- | --- |
+| [apps/desktop](apps/desktop) | Tauri 桌面端、React 工作区和托盘 |
+| [apps/server](apps/server) | Cloudflare Workers 同步 API、D1 迁移和 R2 存储 |
+| [packages/protocol](packages/protocol) | 客户端与服务端共享的 API 契约 |
+| [crates/envo-crypto](crates/envo-crypto) | 密钥派生、信封加密、盲索引和恢复密钥 |
+| [crates/envo-dotenv](crates/envo-dotenv) | dotenv 解析、按设备生成配置、三方合并和 CLI |
+| [crates/envo-platform](crates/envo-platform) | Git 工作区发现、系统钥匙串和全局变量写入 |
+| [crates/envo-sync](crates/envo-sync) | 本地缓存、文件监听和同步引擎 |
+
+</details>

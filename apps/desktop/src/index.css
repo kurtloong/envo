@@ -1,1 +1,144 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --color-canvas: #fafafa;
+  --color-surface: #fff;
+  --color-wash: #f5f5f5;
+  --color-selected: #ebebeb;
+  --color-line: #dedede;
+  --color-ink: #181818;
+  --color-strong: #383838;
+  --color-body: #454545;
+  --color-muted: #666;
+  --color-danger: #ac283b;
+  --color-danger-wash: #fff5f5;
+  --color-danger-line: #edc8cb;
+  --color-warning: #815310;
+  --color-warning-wash: #fff8e7;
+  --color-warning-line: #eedab5;
+  --color-success: #186343;
+  --color-success-wash: #eff9f3;
+  --color-success-line: #c4e2cf;
+}
+
+@layer base {
+  body {
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  input,
+  select {
+    min-width: 0;
+    accent-color: var(--color-ink);
+  }
+  :is(button, summary, a, select, input):focus-visible {
+    outline: 2px solid var(--color-strong);
+    outline-offset: 2px;
+  }
+  ::selection {
+    color: var(--color-ink);
+    background: var(--color-selected);
+  }
+}
+
+@layer components {
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 23px;
+    line-height: 1;
+    font-weight: 650;
+    letter-spacing: -0.06em;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 28px;
+    background: currentColor;
+    mask: url("./assets/envo-mark.svg") center / contain no-repeat;
+  }
+  .tray-panel {
+    margin: 4px;
+    height: calc(100dvh - 8px);
+    border-radius: 15px;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+  }
+  .page {
+    @apply mx-auto w-full max-w-6xl px-7 py-8 lg:px-10;
+  }
+  .page-title {
+    @apply text-2xl leading-tight font-semibold tracking-tight text-ink;
+  }
+  .section-title {
+    @apply text-sm font-semibold text-ink;
+  }
+  .action {
+    @apply inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-xs font-medium leading-4 text-ink hover:bg-wash disabled:opacity-50;
+  }
+  .primary {
+    @apply border-ink bg-ink text-white hover:border-strong hover:bg-strong;
+  }
+  .field {
+    @apply rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted;
+  }
+  .empty {
+    @apply flex flex-col items-center justify-center gap-2 rounded-lg border border-line bg-canvas px-5 py-12 text-center text-sm text-muted;
+  }
+  .nav-link {
+    @apply flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-[13px] text-body transition-colors hover:bg-wash;
+  }
+  .nav-link[aria-current="page"] {
+    @apply bg-selected font-medium text-ink;
+  }
+  .env-row {
+    display: grid;
+    grid-template-columns:
+      minmax(100px, 1.15fr) minmax(140px, 1.6fr) minmax(78px, 0.75fr)
+      minmax(90px, 0.85fr) 27px;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .env-editor {
+    @apply px-7 py-6;
+  }
+  .env-editor > header {
+    @apply mb-5;
+  }
+  .project-workbench .env-editor {
+    padding: 14px 16px;
+  }
+  .project-workbench .env-editor > header {
+    margin-bottom: 10px;
+  }
+  .project-workbench .env-row {
+    padding: 6px 10px;
+  }
+  .project-workbench .action {
+    padding-block: 5px;
+  }
+  .auth-shell {
+    @apply flex min-h-screen flex-col bg-surface;
+  }
+  .auth-form {
+    @apply mx-auto my-auto w-full max-w-md px-7 py-10;
+  }
+}
+
+html.tray-window,
+html.tray-window body {
+  background: transparent;
+  overflow: hidden;
+}

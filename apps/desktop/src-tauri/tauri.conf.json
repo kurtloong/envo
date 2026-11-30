@@ -10,6 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
@@ -19,6 +20,23 @@
         "minWidth": 900,
         "minHeight": 600,
         "resizable": true
+      },
+      {
+        "label": "tray-popup",
+        "title": "Envo 快捷面板",
+        "width": 336,
+        "height": 266,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
+        "alwaysOnTop": true,
+        "skipTaskbar": true
       }
     ],
     "security": {

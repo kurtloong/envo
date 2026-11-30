@@ -2,6 +2,9 @@ name = "envo-server"
 main = "src/index.ts"
 compatibility_date = "2025-03-01"
 
+[placement]
+region = "aws:ap-east-1"
+
 [vars]
 MAX_BLOB_BYTES = "10485760"
 MAX_REVISIONS = "50"
@@ -9,7 +12,7 @@ MAX_REVISIONS = "50"
 [[d1_databases]]
 binding = "DB"
 database_name = "envo-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "3f720273-c40e-49e0-aac5-1660e0786c64"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

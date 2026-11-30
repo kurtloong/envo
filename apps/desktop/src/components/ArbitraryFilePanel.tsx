@@ -61,7 +61,11 @@ export function ArbitraryFilePanel({
   }
 
   async function handleRemove() {
-    if (!confirm(`确认从 Envo 移除敏感文件 ${item.rel_path} 的同步吗？（不会删除本地磁盘文件）`)) {
+    if (
+      !(await window.confirm(
+        `确认从 Envo 移除敏感文件 ${item.rel_path} 的同步吗？（不会删除本地磁盘文件）`,
+      ))
+    ) {
       return;
     }
     try {
@@ -75,14 +79,14 @@ export function ArbitraryFilePanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="flex items-center justify-between border-b border-line px-5 py-4">
         <div className="flex items-center gap-2.5">
-          <FileCode2 className="h-5 w-5 text-indigo-400" />
+          <FileCode2 className="h-5 w-5 text-ink" />
           <div>
-            <h2 className="font-mono text-sm font-semibold text-white">
+            <h2 className="font-mono text-sm font-semibold text-ink">
               {item.rel_path}
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted">
               版本 Rev #{item.current_rev} ·{" "}
               {preview
                 ? `${(preview.size_bytes / 1024).toFixed(2)} KB · SHA256 ${preview.sha256.slice(0, 12)}...`
@@ -95,27 +99,27 @@ export function ArbitraryFilePanel({
           <button
             type="button"
             onClick={onOpenHistory}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-wash px-2.5 py-1.5 text-xs text-body hover:bg-selected"
           >
             <History className="h-3.5 w-3.5" /> 历史版本
           </button>
           <button
             type="button"
             onClick={handleRemove}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-danger-line bg-danger-wash px-2.5 py-1.5 text-xs text-danger hover:bg-danger-wash"
           >
             <Trash2 className="h-3.5 w-3.5" /> 移除同步
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 border-b border-slate-800/80 bg-slate-900/50 px-5 py-3 text-xs">
-        <label className="flex items-center gap-2 text-slate-300">
+      <div className="flex flex-wrap items-center gap-4 border-b border-line bg-canvas px-5 py-3 text-xs">
+        <label className="flex items-center gap-2 text-body">
           <span>平台作用域：</span>
           <select
             value={platformScope}
             onChange={(e) => setPlatformScope(e.target.value as PlatformScope)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+            className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink"
           >
             <option value="all">全平台</option>
             <option value="macos">仅 macOS</option>
@@ -123,23 +127,23 @@ export function ArbitraryFilePanel({
           </select>
         </label>
 
-        <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+        <label className="flex cursor-pointer items-center gap-1.5 text-body">
           <input
             type="checkbox"
             checked={restrictPerms}
             onChange={(e) => setRestrictPerms(e.target.checked)}
-            className="rounded border-slate-600 bg-slate-800"
+            className="rounded border-line bg-wash"
           />
-          <Lock className="h-3.5 w-3.5 text-emerald-400" />
+          <Lock className="h-3.5 w-3.5 text-success" />
           限制本地文件权限为 0600
         </label>
 
-        <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+        <label className="flex cursor-pointer items-center gap-1.5 text-body">
           <input
             type="checkbox"
             checked={disabledHere}
             onChange={(e) => setDisabledHere(e.target.checked)}
-            className="rounded border-slate-600 bg-slate-800"
+            className="rounded border-line bg-wash"
           />
           本机忽略此文件
         </label>
@@ -148,7 +152,7 @@ export function ArbitraryFilePanel({
           type="button"
           disabled={saving}
           onClick={handleSaveRules}
-          className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          className="ml-auto rounded-lg bg-ink px-3 py-1.5 font-medium text-white hover:bg-strong disabled:opacity-50"
         >
           {saving ? "保存中..." : "应用规则"}
         </button>
@@ -156,12 +160,13 @@ export function ArbitraryFilePanel({
 
       <div className="flex-1 overflow-auto p-5">
         {preview?.is_text && preview.text_preview !== null ? (
-          <pre className="rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
+          <pre className="rounded-md border border-line bg-surface p-4 font-mono text-xs leading-relaxed text-body">
             {preview.text_preview}
           </pre>
         ) : (
-          <div className="rounded-xl border border-dashed border-slate-800 py-14 text-center text-xs text-slate-400">
-            二进制文件或证书（共 {preview?.size_bytes ?? 0} 字节），已通过 AES-256-GCM 端到端加密同步
+          <div className="rounded-md border border-dashed border-line py-14 text-center text-xs text-muted">
+            二进制文件或证书（共 {preview?.size_bytes ?? 0} 字节），已通过
+            AES-256-GCM 端到端加密同步
           </div>
         )}
       </div>

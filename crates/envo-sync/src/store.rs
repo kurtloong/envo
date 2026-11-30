@@ -372,16 +372,49 @@ impl LocalStore {
         Ok(out)
     }
 
-    pub fn list_all_items(&self) -> Result<Vec<LocalItemRecord>> {
+    pub fn status_counts(&self) -> Result<(usize, usize)> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        Ok(conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM projects WHERE deleted = 0),
+                    (SELECT COUNT(*) FROM items WHERE deleted = 0 AND status = 'conflict')",
+            [], |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    pub fn project_item_counts(&self, project_id: &str) -> Result<(usize, usize)> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        Ok(conn.query_row(
+            "SELECT COUNT(*), COUNT(CASE WHEN status = 'conflict' THEN 1 END)
+             FROM items WHERE project_id = ?1 AND deleted = 0",
+            [project_id], |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    pub fn encrypt_legacy_conflicts(&self, subkeys: &envo_crypto::VaultSubkeys) -> Result<()> {
+        let mut conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.transaction()?;
+        let mut stmt = tx.prepare("SELECT item_id, conflict_json FROM items WHERE substr(conflict_json, 1, 1) = '{'")?;
+        let records = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for (id, json) in records {
+            let encrypted = crate::engine::encrypt_conflict(subkeys, &id, json.as_bytes())?;
+            tx.execute("UPDATE items SET conflict_json = ?1 WHERE item_id = ?2", params![encrypted, id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_items_by_status(&self, status: Option<ItemStatus>) -> Result<Vec<LocalItemRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT item_id, project_id, item_type, rel_path, path_hmac, file_mode,
                     platform_scope, disabled_devices_json, current_rev, content_hmac,
                     base_payload_enc, remote_payload_enc, conflict_json, status, deleted,
                     updated_by_device_id, updated_at
-             FROM items WHERE deleted = 0 ORDER BY rel_path ASC",
+             FROM items WHERE deleted = 0 AND (?1 IS NULL OR status = ?1) ORDER BY rel_path ASC",
         )?;
-        let rows = stmt.query_map([], row_to_item)?;
+        let rows = stmt.query_map([status.map(ItemStatus::as_str)], row_to_item)?;
         let mut out = Vec::new();
         for r in rows {
             out.push(r?);
@@ -446,4 +479,31 @@ fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalItemRecord> {
         updated_by_device_id: r.get(15)?,
         updated_at: r.get(16)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_conflicts_are_encrypted_once_and_only_live_items_are_counted() {
+        let store = LocalStore::open_in_memory().unwrap();
+        let original = r#"{"kind":"dotenv","local_value":"old-test-value"}"#;
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute("INSERT INTO items(item_id,item_type,rel_path,path_hmac,status,conflict_json)
+                          VALUES ('visible','dotenv','.env','h','conflict',?1)", [original]).unwrap();
+            conn.execute("INSERT INTO items(item_id,item_type,rel_path,path_hmac,status,deleted)
+                          VALUES ('removed','dotenv','.env.old','j','conflict',1)", []).unwrap();
+        }
+        let subkeys = envo_crypto::derive_vault_subkeys(&[5; 32]).unwrap();
+        store.encrypt_legacy_conflicts(&subkeys).unwrap();
+        let encoded = store.get_item("visible").unwrap().unwrap().conflict_json.unwrap();
+        let plain = envo_crypto::decrypt_aead_b64(&subkeys.local_key, &encoded, b"conflict:v1:visible").unwrap();
+        assert_eq!(plain, original.as_bytes());
+        assert!(!encoded.contains("old-test-value"));
+        store.encrypt_legacy_conflicts(&subkeys).unwrap();
+        assert_eq!(store.get_item("visible").unwrap().unwrap().conflict_json.as_deref(), Some(encoded.as_str()));
+        assert_eq!(store.status_counts().unwrap(), (0, 1));
+    }
 }
